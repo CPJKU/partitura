@@ -1,5 +1,50 @@
 # Release Notes
 
+## Version 1.9.1
+
+This is a minor release with bug fixes and compatibility with NumPy 2.5.
+
+### Bug Fixes
+
+* Fix `seconds_to_midi_ticks` crash on NumPy array input #512
+* Return empty spelling for empty note arrays #513
+* Handle chord notes after rests without crashing #514
+* Handle non-numeric MusicXML fingerings #519
+* Add optional `clip_velocities` parameter to matchfile import #521
+
+### Other
+
+* Fix NumPy 2.5 incompatibility #517
+* Replace deprecated `lark-parser` with `lark` #518
+
+## Version 1.9.0
+
+This version introduces the following changes:
+
+### New Features
+
+* Add support for matchfile version 1.1.0, including many-to-many matches #508
+* Add score direction maps #496
+* Add local grace note order to score note arrays #495
+* Add support for `sameas` references in MEI #498
+
+### Bug Fixes
+
+* Fix broken ties of same pitch in the same measure #502
+* Fix MEI import for MuseScore-generated files #504
+* Fix measure number parsing in `load_match` #508
+* Make pandas consistently optional #500
+* Fix sample rate for FluidSynth #494
+* Fix integer casting for ppq #493
+* Ignore cue notes in MusicXML #491
+* Fix bug in `performance_notearray_from_score_notearray` #490
+
+### Other
+
+* Add flags to make parsing functions quiet #507
+* Improve errors for malformed MusicXML #505
+* Update Read the Docs config #497
+
 ## Version 1.8.0
 
 This version introduces the following changes. As of this version, the minimum required Python version is Python 3.10. Use Partitura version ≤ 1.7.0 for Python 3.7 to 3.9.
