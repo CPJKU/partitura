@@ -11,6 +11,7 @@ This is a minor release with bug fixes and compatibility with NumPy 2.5.
 * Handle chord notes after rests without crashing #514
 * Handle non-numeric MusicXML fingerings #519
 * Add optional `clip_velocities` parameter to matchfile import #521
+* Fix key signatures and ornaments in match files, ties of long notes, and incomplete bars in MusicXML export #525
 
 ### Other
 
