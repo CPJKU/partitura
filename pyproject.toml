@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "partitura"
-version = "1.9.0"
+version = "1.9.1"
 description = "A package for handling symbolic musical information"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
@@ -41,7 +41,7 @@ dependencies = [
     "numpy",
     "scipy",
     "lxml",
-    "lark-parser",
+    "lark",
     "xmlschema",
     "mido",
     "typing-extensions",
