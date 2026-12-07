@@ -255,18 +255,20 @@ def transpose_note_attributes(
     prev_step = step.capitalize()
     alter = alter or 0
     assert -3 < alter < 3, f"Input Alteration {alter} is not in the range -2 to 2."
-    assert (
-        interval.number < 8
-    ), f"Input Interval {interval.number} is not in the range 1 to 7."
+    assert interval.number >= 1, f"Input Interval {interval.number} must be at least 1."
     assert (
         prev_step in BASE_PC.keys()
     ), f"Input Step {prev_step} is must be one of: {BASE_PC.keys()}."
     # Compute new step
     sign = 1 if interval.direction == "up" else -1
-    new_step = STEPS[(STEPS[prev_step] + sign * (interval.number - 1)) % 7]
+    # Compound intervals (9th, 10th, ...) are handled as the simple interval
+    # plus a shift of whole octaves.
+    simple_number = interval.simple_number
+    simple_semitones = interval.semitones - 12 * interval.octaves
+    new_step = STEPS[(STEPS[prev_step] + sign * (simple_number - 1)) % 7]
     # Compute new octave
     diff_step = STEPS[new_step] - STEPS[prev_step]
-    new_octave = octave
+    new_octave = octave + sign * interval.octaves
     if diff_step < 0 and interval.direction == "up":
         new_octave += 1
     elif diff_step > 0 and interval.direction == "down":
@@ -275,9 +277,7 @@ def transpose_note_attributes(
     prev_alter = alter if alter is not None else 0
     pc_prev = step2pc(prev_step, prev_alter)
     pc_new = step2pc(new_step, prev_alter)
-    new_alter = (
-        sign * interval.semitones - (pc_new - pc_prev) % (sign * 12) + prev_alter
-    )
+    new_alter = sign * simple_semitones - (pc_new - pc_prev) % (sign * 12) + prev_alter
 
     # add test to check if the new alteration is correct (i.e. accept maximum of 2 flats or sharps)
     assert (

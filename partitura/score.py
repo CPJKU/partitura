@@ -3583,8 +3583,31 @@ class Interval(object):
         ], f"Interval direction {self.direction} not found"
 
     @property
+    def simple_number(self):
+        """
+        The interval number reduced to a simple interval (1 to 7),
+        e.g. 9 -> 2, 8 -> 1, 15 -> 1.
+        """
+        return (self.number - 1) % 7 + 1
+
+    @property
+    def octaves(self):
+        """
+        The number of whole octaves contained in a compound interval,
+        e.g. 0 for numbers 1 to 7, 1 for numbers 8 to 14, 2 for 15 to 21.
+        """
+        return (self.number - 1) // 7
+
+    @property
     def semitones(self):
-        return INTERVAL_TO_SEMITONES[self.quality + str(self.number)]
+        """
+        The size of the interval in semitones. Compound intervals add 12
+        semitones per octave, e.g. M9 -> 14, P15 -> 24.
+        """
+        return (
+            INTERVAL_TO_SEMITONES[self.quality + str(self.simple_number)]
+            + 12 * self.octaves
+        )
 
     def change_quality(self, num):
         """
@@ -3616,7 +3639,7 @@ class Interval(object):
         else:
             change_dir = (
                 change_direction_c
-                if self.number in [1, 4, 5, 8]
+                if self.simple_number in [1, 4, 5]
                 else change_direction_d
             )
             cur_index = change_dir.index(prev_quality)
