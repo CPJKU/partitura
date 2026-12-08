@@ -6,14 +6,18 @@ the Part class.
 """
 
 import unittest
+from io import BytesIO
+from pathlib import Path
+
+from lxml import etree
 
 import partitura.score as score
-from partitura import load_musicxml, load_kern, load_score
+from partitura import load_musicxml, load_kern, load_score, save_musicxml
 from partitura.utils.music import note_array_from_part, ensure_notearray, expand_grace_notes_from_local_grace_order, remove_double_notes_from_score_note_array
 from partitura.musicanalysis import note_array_to_score
 import numpy as np
 
-from tests import NOTE_ARRAY_TESTFILES, KERN_TESTFILES, METRICAL_POSITION_TESTFILES, GRACE_NOTE_DOC_ORDER_TESTFILES, DOUBLE_NOTE_TESTFILE
+from tests import MUSICXML_PATH, NOTE_ARRAY_TESTFILES, KERN_TESTFILES, METRICAL_POSITION_TESTFILES, GRACE_NOTE_DOC_ORDER_TESTFILES, DOUBLE_NOTE_TESTFILE
 
 
 class TestNoteArray(unittest.TestCase):
@@ -263,6 +267,119 @@ class TestNoteArray(unittest.TestCase):
 
                 # check that all the local_grace_order values are the same
                 self.assertTrue(np.all(local_grace_order_values == local_grace_order_values[0]))
+
+    def test_successive_grace_chords(self):
+        # Split the fixture's final four-note chord into two groups.
+        for group_start, expected in (
+            ("n7", [0, 1, 2, 3, 3, 4, 4]),
+            ("n8", [0, 1, 2, 3, 3, 3, 4]),
+        ):
+            with self.subTest(group_start=group_start):
+                tree = etree.parse(
+                    Path(MUSICXML_PATH) / "test_acciaccatura_mixed_chord.musicxml"
+                )
+                note = tree.find(f".//note[@id='{group_start}']")
+                note.remove(note.find("chord"))
+                part = load_musicxml(BytesIO(etree.tostring(tree)))[0]
+                expected_by_id = dict(zip([f"n{i}" for i in range(2, 9)], expected))
+                exported = save_musicxml(part)
+                output = etree.fromstring(exported)
+                self.assertEqual(
+                    output.xpath("//note[grace and chord]/@id"),
+                    tree.xpath("//note[grace and chord]/@id"),
+                )
+                for score_part in (part, load_musicxml(BytesIO(exported))[0]):
+                    # The four ordinary notes following the graces remain one chord.
+                    chord = [
+                        n for n in score_part.notes if n.id in ("n9", "n10", "n11", "n12")
+                    ]
+                    self.assertEqual(len(chord), 4)
+                    self.assertEqual(len({(n.start.t, n.end.t) for n in chord}), 1)
+                    array = score_part.note_array(include_grace_notes=True)
+                    graces = array[array["is_grace"] == 1]
+                    self.assertEqual(
+                        dict(zip(graces["id"], graces["local_grace_order"])),
+                        expected_by_id,
+                    )
+                    expanded = expand_grace_notes_from_local_grace_order(score_part)
+                    beats = {row["id"]: row["onset_beat"] for row in expanded}
+                    np.testing.assert_allclose(
+                        [beats[n] for n in expected_by_id],
+                        [beats["n9"] - 0.25 + order * 0.05 for order in expected],
+                        atol=1e-7,
+                    )
+
+    def test_programmatic_grace_chords_across_voices_and_staves(self):
+        part = score.Part("P1", quarter_duration=4)
+        part.add(score.Measure(1), 0, 16)
+        part.add(score.TimeSignature(4, 4), 0)
+        sequence = [
+            ("G", 1, 1, {"is_grace_chord_start": True}),
+            ("E", 1, 1, {"is_grace_chord": True}),
+            ("F", 1, 1, {"is_grace_chord_start": True}),
+            ("D", 1, 1, {"is_grace_chord": True}),
+            ("B", 1, 2, {}),
+            ("A", 2, 3, {}),
+        ]
+        graces = []
+        for pos, (step, staff, voice, chord) in enumerate(sequence):
+            note = score.GraceNote(
+                "acciaccatura", step, 4, id=f"g{pos}", doc_order=pos,
+                staff=staff, voice=voice, symbolic_duration={"type": "eighth"}, **chord
+            )
+            if graces and graces[-1].voice == voice:
+                graces[-1].grace_next = note
+                note.grace_prev = graces[-1]
+            part.add(note, 0, 0)
+            graces.append(note)
+        # Older grace notes have chord membership but lack the start attribute.
+        del graces[1].is_grace_chord_start
+        del graces[4].is_grace_chord_start, graces[4].is_grace_chord
+        for last in (graces[3], graces[4], graces[5]):
+            main = score.Note("C", 5, staff=last.staff, voice=last.voice)
+            last.grace_next = main
+            part.add(main, 0, 16)
+
+        exported = save_musicxml(part)
+        self.assertEqual(etree.fromstring(exported).xpath("//note[grace and chord]/@id"),
+                         ["g1", "g3"])
+        for score_part in (part, load_musicxml(BytesIO(exported))[0]):
+            array = score_part.note_array(include_grace_notes=True)
+            graces = array[array["is_grace"] == 1]
+            self.assertEqual(dict(zip(graces["id"], graces["local_grace_order"])),
+                             {"g0": 0, "g1": 0, "g2": 1, "g3": 1, "g4": 2, "g5": 0})
+
+    def test_expand_grace_notes_without_note_ids(self):
+        for grace_type in ("acciaccatura", "appoggiatura"):
+            with self.subTest(grace_type=grace_type):
+                tree = etree.parse(
+                    Path(MUSICXML_PATH) / "test_acciaccatura_mixed_chord.musicxml"
+                )
+                if grace_type == "appoggiatura":
+                    for grace in tree.iter("grace"):
+                        grace.set("steal-time-following", "25")
+                with_ids = load_musicxml(BytesIO(etree.tostring(tree)))[0]
+                for note in tree.iter("note"):
+                    note.attrib.pop("id", None)
+                without_ids = load_musicxml(BytesIO(etree.tostring(tree)))[0]
+                expanded = expand_grace_notes_from_local_grace_order(without_ids)
+                expected = expand_grace_notes_from_local_grace_order(with_ids)
+                fields = [
+                    "pitch",
+                    "local_grace_order",
+                    "onset_beat",
+                    "duration_beat",
+                    "onset_quarter",
+                    "duration_quarter",
+                    "onset_div",
+                    "duration_div",
+                ]
+                np.testing.assert_array_equal(
+                    np.sort(expanded[fields]), np.sort(expected[fields])
+                )
+                np.testing.assert_array_equal(
+                    expanded["id"], without_ids.note_array()["id"]
+                )
 
     def test_expand_grace_notes_from_local_grace_order(self):
         """

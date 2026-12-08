@@ -110,6 +110,14 @@ def make_note_el(note, dur, voice, counter, n_of_staves):
             else:
                 etree.SubElement(note_e, "grace")
 
+            if (
+                note.is_grace_chord
+                and not note.is_grace_chord_start
+                and note.grace_prev is not None
+                and note.grace_prev.is_grace_chord
+            ):
+                etree.SubElement(note_e, "chord")
+
         pitch_e = etree.SubElement(note_e, "pitch")
 
         etree.SubElement(pitch_e, "step").text = "{}".format(note.step)
