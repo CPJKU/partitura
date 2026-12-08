@@ -2398,6 +2398,13 @@ class GraceNote(Note):
         The proportion of the previous (acciaccatura) or next
         (appoggiatura) note duration that is occupied by the grace
         note. Defaults to None.
+    is_grace_chord : bool, optional
+        Whether the note belongs to a grace chord. Defaults to False.
+    is_grace_chord_start : bool, optional
+        Mark the first note of a grace chord, including when it immediately
+        follows another grace chord. This also sets ``is_grace_chord``.
+        Defaults to False. Set ``doc_order`` to specify the order of
+        programmatically constructed grace notes in a note array.
 
     Attributes
     ----------
@@ -2409,8 +2416,22 @@ class GraceNote(Note):
 
     """
 
-    def __init__(self, grace_type, *args, steal_proportion=None, **kwargs):
+    # Older pickles may lack one or both chord attributes.
+    is_grace_chord = False
+    is_grace_chord_start = False
+
+    def __init__(
+        self,
+        grace_type,
+        *args,
+        steal_proportion=None,
+        is_grace_chord_start=False,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
+        self.is_grace_chord_start = is_grace_chord_start
+        if is_grace_chord_start:
+            self.is_grace_chord = True
         self.grace_type = grace_type
         self.steal_proportion = steal_proportion
         self.grace_next = None
