@@ -356,8 +356,15 @@ class MEIExporter:
 
     def _handle_beams(self, measure_el: lxml.etree._Element, start: int, end: int):
         for beam in self.part.iter_all(spt.Beam, start=start, end=end):
-            # If the beam has only one note, skip it
-            if len(beam.notes) < 2:
+            # This exporter wraps a single measure's notes in a primary beam.
+            # Grace notes at one onset are already grouped into a chord.
+            if (
+                beam.level != 1
+                or len(beam.notes) < 2
+                or not beam.is_valid()
+                or isinstance(beam.notes[0], spt.GraceNote)
+                or beam.end.t > end
+            ):
                 continue
             start_note = beam.notes[np.argmin([n.start.t for n in beam.notes])]
             # Beam element is parent of the note element
