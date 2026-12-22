@@ -148,16 +148,40 @@ class TestLoadMatch(unittest.TestCase):
                 self.assertTrue(
                     np.isclose(
                         pna_match[idx_pmatch]["onset_sec"],
-                        pna_match[idx_pmidi]["onset_sec"],
+                        pna_midi[idx_pmidi]["onset_sec"],
                     )
                 )
 
                 self.assertTrue(
                     np.isclose(
                         pna_match[idx_pmatch]["duration_sec"],
-                        pna_match[idx_pmidi]["duration_sec"],
+                        pna_midi[idx_pmidi]["duration_sec"],
                     )
                 )
+
+    def test_pedal_state_at_first_note(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "pedal.match"
+            path.write_text(
+                "info(matchFileVersion,1.0.0).\n"
+                "info(midiClockUnits,480).\n"
+                "info(midiClockRate,500000).\n"
+                "insertion-note(n0,60,960,1200,80,0,0).\n"
+                "sustain(0,0).\nsustain(480,127).\nsustain(1440,0).\n"
+                "soft(900,80).\nsoft(960,100).\nsoft(1680,0).\n"
+            )
+            performance, _ = load_match(path, first_note_at_zero=True)
+        part = performance[0]
+        self.assertEqual(part.notes[0]["note_on"], 0)
+        self.assertEqual(part.notes[0]["note_off"], 0.25)
+        self.assertEqual(part.notes[0]["sound_off"], 0.5)
+        self.assertEqual(
+            [(c["number"], c["time"], c["value"]) for c in part.controls],
+            [(64, 0, 127), (64, 0.5, 0), (67, 0, 100), (67, 0.75, 0)],
+        )
 
     def test_get_version(self):
         """

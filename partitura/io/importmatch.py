@@ -206,8 +206,8 @@ def load_match(
         Threshold for adjusting sound off of the performed notes using
         pedal information. Defaults to 64.
     first_note_at_zero : bool, optional
-        When True the note_on and note_off times in the performance
-        are shifted to make the first note_on time equal zero.
+        Shift notes and pedal controls to start at the first note onset.
+        Retain each pedal's initial setting at time zero.
         Defaults to False.
     clip_velocities : bool, optional
         When True the velocity values are clipped to a range of 0 - 127.
@@ -345,8 +345,8 @@ def performed_part_from_match(
         Threshold for adjusting sound off of the performed notes using
         pedal information. Defaults to 64.
     first_note_at_zero : bool, optional
-        When True the note_on and note_off times in the performance
-        are shifted to make the first note_on time equal zero.
+        Shift notes and pedal controls to start at the first note onset.
+        Retain each pedal's initial setting at time zero.
     clip_velocities : bool, optional
         When True the velocity values are clipped to a range of 0 - 127.
         Defaults to True.
@@ -395,18 +395,6 @@ def performed_part_from_match(
                 channel=channel,
             )
         )
-    # Set first note_on to zero in ticks and seconds if first_note_at_zero
-    if first_note_at_zero and len(note_onsets_in_secs) > 0:
-        offset = note_onsets_in_secs.min()
-        offset_tick = note_onsets_in_tick.min()
-        if offset > 0 and offset_tick > 0:
-            for note in notes:
-                note["note_on"] -= offset
-                note["note_off"] -= offset
-                note["sound_off"] -= offset
-                note["note_on_tick"] -= offset_tick
-                note["note_off_tick"] -= offset_tick
-
     # check if multiple tracks are in the match file
     if len(tracks) > 1:
         warnings.warn("Notes on multiple MIDI tracks in matchfile" "information!.")
@@ -439,6 +427,28 @@ def performed_part_from_match(
         )
         for ped in mf.soft_pedal
     ]
+
+    # Set first note_on to zero in ticks and seconds if first_note_at_zero
+    if first_note_at_zero and len(note_onsets_in_secs) > 0:
+        offset = note_onsets_in_secs.min()
+        offset_tick = note_onsets_in_tick.min()
+        if offset > 0 and offset_tick > 0:
+            for note in notes:
+                note["note_on"] -= offset
+                note["note_off"] -= offset
+                note["sound_off"] -= offset
+                note["note_on_tick"] -= offset_tick
+                note["note_off_tick"] -= offset_tick
+
+            # Keep the last setting of each pedal at or before the first note.
+            for pedal in (sustain_pedal, soft_pedal):
+                pedal.sort(key=lambda control: control["time"])
+                start = 0
+                for i, control in enumerate(pedal):
+                    if control["time"] <= offset:
+                        start = i
+                    control["time"] = max(0.0, control["time"] - offset)
+                del pedal[:start]
 
     # Make performed part
     ppart = PerformedPart(
