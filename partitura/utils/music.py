@@ -2479,6 +2479,7 @@ def note_array_from_note_list(
             ("steal_proportion", "f4"),
             ("local_grace_order", "i4"),
             ("is_grace_chord", "b"),
+            ("is_grace_chord_start", "b"),
             ("doc_order", "i4"),
         ]
         if not include_staff:
@@ -2575,6 +2576,7 @@ def note_array_from_note_list(
                 steal_proportion,
                 local_grace_order,
                 is_grace_chord,
+                getattr(note, "is_grace_chord_start", False),
                 doc_order,
             )
             if not include_staff:
@@ -2625,38 +2627,29 @@ def note_array_from_note_list(
     note_array = note_array[onset_sort_idx]
 
     if include_grace_notes:
-        # Compute local grace order for each group of grace notes with the same onset time and voice.
-        unique_onsets = np.unique(note_array[onset_unit])
-        for onset in unique_onsets:
-            onset_array = note_array[note_array[onset_unit] == onset]
-            grace_onset_array = onset_array[onset_array["is_grace"] == 1]
-            if len(grace_onset_array) > 0:
-                unique_staffs = np.unique(grace_onset_array["staff"])
-                for staff in unique_staffs:
-                    staff_grace_onset_array = grace_onset_array[
-                        grace_onset_array["staff"] == staff
-                    ]
-                    # sort by document order
-                    staff_grace_onset_array = staff_grace_onset_array[
-                        np.argsort(staff_grace_onset_array["doc_order"])
-                    ]
-                    local_order_val = 0
-                    chord_flag = False
-                    for row in staff_grace_onset_array:
-                        nid = row["id"]
-                        row_idx = np.where((note_array["id"] == nid))[0]
-                        if note_array[row_idx]["is_grace_chord"] == True:
-                            chord_flag = True
-                        else:
-                            chord_flag = False
-                        note_array["local_grace_order"][row_idx] = local_order_val
-                        if chord_flag:
-                            continue
-                        else:
-                            local_order_val += 1
+        # Number groups per onset and staff in document order. A stable sort
+        # keeps the array order for notes without a document position.
+        grace_rows = np.flatnonzero(note_array["is_grace"])
+        for onset in np.unique(note_array[onset_unit][grace_rows]):
+            rows = grace_rows[note_array[onset_unit][grace_rows] == onset]
+            for staff in np.unique(note_array["staff"][rows]):
+                staff_rows = rows[note_array["staff"][rows] == staff]
+                order = -1
+                previous_in_chord = False
+                for idx in staff_rows[
+                    np.argsort(note_array["doc_order"][staff_rows], kind="stable")
+                ]:
+                    row = note_array[idx]
+                    if row["is_grace_chord_start"] or not (
+                        previous_in_chord and row["is_grace_chord"]
+                    ):
+                        order += 1
+                    note_array["local_grace_order"][idx] = order
+                    previous_in_chord = row["is_grace_chord"]
 
-        note_array = rfn.drop_fields(note_array, "is_grace_chord")
-        note_array = rfn.drop_fields(note_array, "doc_order")
+        note_array = rfn.drop_fields(
+            note_array, ["is_grace_chord", "is_grace_chord_start", "doc_order"]
+        )
         if not include_staff:
             note_array = rfn.drop_fields(note_array, "staff")
 
@@ -3709,6 +3702,13 @@ def expand_grace_notes_from_local_grace_order(
         include_divs_per_quarter=True,
         **kwargs,
     )
+    # MusicXML note IDs are optional. Give rows unique lookup keys when the
+    # source IDs cannot distinguish them, then restore the IDs before sorting.
+    original_ids = None
+    if len(np.unique(score_note_array["id"])) < len(score_note_array):
+        original_ids = score_note_array["id"].copy()
+        score_note_array["id"] = np.arange(len(score_note_array))
+
     unique_onsets = np.unique(score_note_array["onset_beat"])
     min_onset = score_note_array["onset_beat"].min()
     min_onset_previous = min_onset - grace_offset_quarter
@@ -3993,6 +3993,8 @@ def expand_grace_notes_from_local_grace_order(
         for staff_val in previous_onset_staff.keys():
             previous_onset_staff[staff_val] = onset
 
+    if original_ids is not None:
+        score_note_array["id"] = original_ids
     # sort the score_note_array by onset_beat and then by id
     score_note_array = score_note_array[
         np.lexsort((score_note_array["id"], score_note_array["onset_beat"]))

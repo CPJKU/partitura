@@ -1389,6 +1389,8 @@ def _handle_note(e, position, part, ongoing, prev_note, doc_order, prev_beam=Non
             # UnpitchedNote (percussion) can also be wrapped by <chord> tags but
             # has no is_grace_chord attribute, so read it defensively.
             if getattr(prev_note, "is_grace_chord", False) == False:
+                if isinstance(prev_note, score.GraceNote):
+                    prev_note.is_grace_chord_start = True
                 prev_note.is_grace_chord = True
             position = prev_note.start.t
             duration = prev_note.duration
