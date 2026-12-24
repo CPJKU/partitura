@@ -170,6 +170,29 @@ class TestPianorollFromNotes(unittest.TestCase):
         binarized_pr[binarized_pr != 0] = 1
         self.assertTrue(np.all(binarized_pr == piano_roll_binary.toarray()))
 
+    def test_velocity_unsorted_notes(self):
+        """
+        Test that velocities stay with their notes when the note array
+        is not sorted by onset.
+        """
+        note_array = np.array(
+            [(60, 1, 1, 30), (72, 0, 1, 90), (64, 2, 1, 55)],
+            dtype=[
+                ("pitch", "i4"),
+                ("onset_sec", "f4"),
+                ("duration_sec", "f4"),
+                ("velocity", "i4"),
+            ],
+        )
+
+        for onset_only in (False, True):
+            pr, idx = compute_pianoroll(
+                note_array, time_div=2, onset_only=onset_only, return_idxs=True
+            )
+            pr = pr.toarray()
+            for (pitch, onset, _, _), vel in zip(idx, note_array["velocity"]):
+                self.assertEqual(pr[pitch, onset], vel)
+
 
 class TestNotesFromPianoroll(unittest.TestCase):
     """
