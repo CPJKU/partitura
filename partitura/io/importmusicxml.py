@@ -397,6 +397,7 @@ def _parse_parts(document, part_dict, ignore_invisible_objects=False):
 
         position = 0
         ongoing = {}
+        ongoing["beams"] = {}
         ongoing["tie_notes"] = defaultdict(dict)
         doc_order = 0
         # add new page and system at start of part
@@ -413,6 +414,9 @@ def _parse_parts(document, part_dict, ignore_invisible_objects=False):
                 mc + 1,
                 ignore_invisible_objects,
             )
+
+        for voice, level, _ in ongoing.pop("beams"):
+            warnings.warn(f"Unclosed beam at level {level} in voice {voice}")
 
         # add collected ties
         if len(ongoing["tie_notes"]["pitches"].keys()) > 0:
@@ -597,8 +601,6 @@ def _handle_measure(
     # add the start of the measure to the time line
     part.add(measure, position)
 
-    # Initialize Beams in Measure
-    prev_beam = None
     # keep track of the position within the measure
     # measure_pos = 0
     measure_start = position
@@ -677,9 +679,10 @@ def _handle_measure(
             _handle_sound(e, position, part)
 
         elif e.tag == "note":
-            position, prev_note, prev_beam = _handle_note(
-                e, position, part, ongoing, prev_note, doc_order, prev_beam
+            position, prev_note = _handle_note(
+                e, position, part, ongoing, prev_note, doc_order
             )
+            _handle_beams(e, prev_note, part, ongoing["beams"])
             doc_order += 1
             measure_maxtime = max(measure_maxtime, position)
 
@@ -1318,15 +1321,56 @@ def _handle_sound(e, position, part):
         _add_dynamics_if_unique(position, part, dynamic)
 
 
-def _handle_note(e, position, part, ongoing, prev_note, doc_order, prev_beam=None):
+def _handle_beams(e, note, part, beams):
+    """Match beam levels by voice across staves, keeping grace groups separate."""
+    for marker in e.findall("beam"):
+        level = (
+            get_value_from_attribute(marker, "number", int)
+            if "number" in marker.attrib
+            else 1
+        )
+        if level is None or not 1 <= level <= 8:
+            warnings.warn("Ignoring invalid beam number")
+            continue
+        value = (marker.text or "").strip()
+        key = (note.voice, level, isinstance(note, score.GraceNote))
+        if value == "begin":
+            if key in beams:
+                warnings.warn(f"Restarting beam at level {level} in voice {note.voice}")
+            beams[key] = [note]
+            continue
+        if value in ("continue", "end"):
+            if key not in beams:
+                warnings.warn(f"Beam {value} without begin in voice {note.voice}")
+                continue
+            if note.start.t < beams[key][-1].start.t:
+                warnings.warn(f"Out-of-order beam in voice {note.voice}")
+                del beams[key]
+                continue
+            beams[key].append(note)
+            if value == "continue":
+                continue
+            members = beams.pop(key)
+            beam = score.Beam(level=level)
+        elif value in ("forward hook", "backward hook"):
+            members = [note]
+            beam = score.Beam(level=level, hook=value)
+        else:
+            warnings.warn(f"Ignoring unknown beam value {value!r}")
+            continue
+
+        for member in members:
+            member.assign_beam(beam)
+        part.add(beam, beam.start.t, beam.end.t)
+
+
+def _handle_note(e, position, part, ongoing, prev_note, doc_order):
     # get some common features of element if available
     duration = get_value_from_tag(e, "duration", int) or 0
     # elements may have an explicit temporal offset
     # offset = get_value_from_tag(e, 'offset', int) or 0
     staff = get_value_from_tag(e, "staff", int) or 1
     voice = get_value_from_tag(e, "voice", int) or 1
-    # initialize beam to None
-    beam = None
 
     # get the stem direction of the note if any
     stem_dir = get_value_from_tag(e, "stem", str) or None
@@ -1448,27 +1492,6 @@ def _handle_note(e, position, part, ongoing, prev_note, doc_order, prev_beam=Non
             if isinstance(prev_note, score.GraceNote) and prev_note.voice == voice:
                 note.grace_prev = prev_note
         else:
-            beam = e.find("beam")
-            if beam is not None:
-                if "number" in beam.attrib.keys():
-                    beam_num = beam.attrib["number"]
-                    beam = beam.text if beam_num == "1" else None
-                else:
-                    beam = beam.text
-
-            if beam == "begin":
-                prev_beam = score.Beam()
-                part.add(prev_beam, position)
-                beam = prev_beam
-            elif beam == "continue":
-                beam = prev_beam
-            elif beam == "end":
-                beam = prev_beam
-                prev_beam = None
-            else:
-                beam = None
-                prev_beam = None
-
             note = score.Note(
                 step=step,
                 octave=octave,
@@ -1529,10 +1552,6 @@ def _handle_note(e, position, part, ongoing, prev_note, doc_order, prev_beam=Non
         )
     part.add(note, position, position + duration)
 
-    # After note is assigned to part we can assign the beam to the note if it exists
-    if isinstance(beam, score.Beam):
-        note.assign_beam(beam)
-
     ties = e.findall("tie")
     if len(ties) > 0:
         tie_types = set(tie.attrib["type"] for tie in ties)
@@ -1574,7 +1593,7 @@ def _handle_note(e, position, part, ongoing, prev_note, doc_order, prev_beam=Non
 
     new_position = position + duration
 
-    return new_position, note, prev_beam
+    return new_position, note
 
 
 def handle_tuplets(notations, ongoing, note):

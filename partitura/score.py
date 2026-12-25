@@ -1984,6 +1984,8 @@ class GenericNote(TimedObject):
         self.slur_starts = []
         self.tuplet_stops = []
         self.tuplet_starts = []
+        self.beam = None
+        self._secondary_beams = []
 
         # maintain a list of attributes to update when cloning this instance
         self._ref_attrs.extend(
@@ -1994,8 +1996,22 @@ class GenericNote(TimedObject):
                 "slur_starts",
                 "tuplet_stops",
                 "tuplet_starts",
+                "beam",
+                "_secondary_beams",
             ]
         )
+
+    @property
+    def beams(self):
+        """All beam levels, including the primary beam exposed as `beam`."""
+        primary = [self.beam] if self.beam is not None else []
+        return primary + [b for b in self._secondary_beams if b is not None]
+
+    def assign_beam(self, beam):
+        if beam is None:
+            self.beam = None
+        else:
+            beam.append(self)
 
     @property
     def symbolic_duration(self):
@@ -2260,12 +2276,6 @@ class Note(GenericNote):
         self.octave = octave
         self.alter = alter
         self.is_grace_chord = is_grace_chord
-        self.beam = None
-
-    def assign_beam(self, beam):
-        self.beam = beam
-        if self.beam is not None:
-            self.beam.append(self)
 
     def __str__(self):
         return " ".join(
@@ -2329,12 +2339,10 @@ class UnpitchedNote(GenericNote):
         super().__init__(**kwargs)
         self.step = step.upper()
         self.octave = octave
-        self.beam = beam
         self.notehead = notehead
         self.noteheadstyle = noteheadstyle
 
-        if self.beam is not None:
-            self.beam.append(self)
+        self.assign_beam(beam)
 
     def __str__(self):
         return " ".join(
@@ -2366,15 +2374,53 @@ class Rest(GenericNote):
 
 
 class Beam(TimedObject):
-    """Represent beams (for MEI)"""
+    """A group of notes at one beam level (1 is primary).
 
-    def __init__(self, id=None):
+    A single-note partial beam has a hook of "forward hook" or "backward hook".
+    """
+
+    def __init__(self, id=None, level=1, hook=None):
         super().__init__()
         self.id = id
+        self.level = level
+        self.hook = hook
         self.notes = []
+        self._ref_attrs.append("notes")
+
+    def is_valid(self):
+        """Check that beam members are ordered and belong to one voice."""
+        if not self.notes or self.start is None or self.end is None:
+            return False
+        if any(
+            n is None or n.start is None or n.end is None or self not in n.beams
+            for n in self.notes
+        ):
+            return False
+        if self.level > 1:
+            primary = self.notes[0].beam
+            if (
+                primary is None
+                or primary.level != 1
+                or not primary.is_valid()
+                or any(n.beam is not primary for n in self.notes)
+            ):
+                return False
+        if self.hook:
+            return len(self.notes) == 1 and self.hook in (
+                "forward hook",
+                "backward hook",
+            )
+        return len(self.notes) >= 2 and all(
+            a.voice == b.voice and a.start.t <= b.start.t
+            for a, b in zip(self.notes, self.notes[1:])
+        )
 
     def append(self, note):
-        note.beam = self
+        if self.level == 1:
+            note.beam = self
+        else:
+            note._secondary_beams.append(self)
+            note._secondary_beams.sort(key=lambda b: b.level)
         self.notes.append(note)
         self.update_time()
 

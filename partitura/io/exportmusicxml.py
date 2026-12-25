@@ -5,6 +5,7 @@ This module contains methods for exporting MusicXML files.
 """
 
 import math
+import warnings
 from collections import defaultdict
 from lxml import etree
 import partitura.score as score
@@ -218,6 +219,20 @@ def make_note_el(note, dur, voice, counter, n_of_staves):
     if note.staff is not None:
         if note.staff != 1 or n_of_staves > 1:
             etree.SubElement(note_e, "staff").text = "{}".format(note.staff)
+
+    for beam in note.beams:
+        if not beam.is_valid():
+            warnings.warn("Skipping invalid beam: check note order, voice and membership")
+            continue
+        if beam.hook:
+            value = beam.hook
+        elif note is beam.notes[0]:
+            value = "begin"
+        elif note is beam.notes[-1]:
+            value = "end"
+        else:
+            value = "continue"
+        etree.SubElement(note_e, "beam", number=str(beam.level)).text = value
 
     for slur in note.slur_stops:
         number = range_number_from_counter(slur, "slur", counter)

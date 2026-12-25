@@ -355,7 +355,9 @@ class TestMusicXML(unittest.TestCase):
         self.assertTrue(len(score_w_invisible.rests) == 1)
         self.assertTrue(len(score_wo_invisible.rests) == 0)
 
-        self.assertTrue(len(list(score_w_invisible.iter_all(cls=score.Beam))) == 1)
+        beams = list(score_w_invisible.iter_all(cls=score.Beam))
+        self.assertEqual(sorted(b.level for b in beams), [1, 2])
+        self.assertEqual(beams[0].notes, beams[1].notes)
         self.assertTrue(len(list(score_wo_invisible.iter_all(cls=score.Beam))) == 0)
 
     def test_import_mxl(self):
