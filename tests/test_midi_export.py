@@ -509,6 +509,54 @@ class TestIncompleteMeasures(unittest.TestCase):
         self.assertTrue(ts_messages[3].numerator == 1)
         self.assertTrue(ts_messages[4].numerator == 4)
 
+    def _time_sig_change(self, time_signatures, measures, quarter_duration=2):
+        """
+        Export a part with the given time signatures (start, beats, beat_type)
+        and measure durations (in divs) with time_sig_change, and return the
+        time signatures in the MIDI file as (quarter, numerator, denominator)
+        """
+        part = score.Part("P1", quarter_duration=quarter_duration)
+        for start, beats, beat_type in time_signatures:
+            part.add(score.TimeSignature(beats, beat_type), start)
+        start = 0
+        for i, duration in enumerate(measures):
+            end = start + duration
+            part.add(score.Measure(number=i + 1), start, end)
+            part.add(score.Note("C", 4, voice=1, id=f"n{i}"), start, end)
+            start = end
+        mid = save_score_midi(part, None, anacrusis_behavior="time_sig_change")
+        result = []
+        ticks = 0
+        for msg in mid.tracks[0]:
+            ticks += msg.time
+            if msg.type == "time_signature":
+                result.append(
+                    (ticks / mid.ticks_per_beat, msg.numerator, msg.denominator)
+                )
+        return result
+
+    def test_timesigchange_complete_measures(self):
+        # regular time signatures have to be exported as well
+        self.assertEqual(
+            self._time_sig_change([(0, 3, 4), (12, 6, 8)], [6, 6, 6, 6]),
+            [(0, 3, 4), (6, 6, 8)],
+        )
+
+    def test_timesigchange_before_other_time_signature(self):
+        # return to 4/4 after the pickup measure and after the short measure,
+        # although there is another time signature later in the score
+        self.assertEqual(
+            self._time_sig_change([(0, 4, 4), (22, 3, 4)], [2, 8, 4, 8, 6, 6]),
+            [(0, 1, 4), (1, 4, 4), (5, 2, 4), (7, 4, 4), (11, 3, 4)],
+        )
+
+    def test_timesigchange_fraction_of_beat(self):
+        # a pickup measure of an eighth note, and a measure of 3.5 beats
+        self.assertEqual(
+            self._time_sig_change([(0, 4, 4)], [1, 8, 7, 8]),
+            [(0, 1, 8), (0.5, 4, 4), (4.5, 7, 8), (8, 4, 4)],
+        )
+
     def test_pad_bar(self):
         # test the behavior with the pad_bar parameter in midi export
         score_data = load_score(MIDIEXPORT_TESTFILES[0])
