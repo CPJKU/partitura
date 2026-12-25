@@ -98,6 +98,48 @@ def get_ppq(parts):
     return ppq
 
 
+def get_measure_time_signatures(part):
+    """
+    Get the time signatures of a part, with additional time signatures for
+    the measures whose duration does not match the time signature at that
+    point (e.g. pickup measures).
+
+    Parameters
+    ----------
+    part : Part
+        The part to get the time signatures from.
+
+    Returns
+    -------
+    list
+        Tuples (t, (beats, beat_type)), sorted by t (in divs).
+    """
+    time_signatures = {
+        ts.start.t: (int(ts.beats), int(ts.beat_type))
+        for ts in part.iter_all(score.TimeSignature)
+    }
+    ts_map = part.time_signature_map
+    quarter_map = part.quarter_map
+    incomplete = {}
+    resume = {}
+    for measure in part.iter_all(score.Measure):
+        start, end = measure.start.t, measure.end.t
+        beats, beat_type = (int(x) for x in ts_map(start)[:2])
+        quarters = float(quarter_map(end) - quarter_map(start))
+        m_beats = quarters * beat_type / 4
+        if m_beats <= 0 or np.isclose(m_beats, beats):
+            continue
+        # use shorter beats if the measure is not a whole number of beats
+        while not np.isclose(m_beats, round(m_beats)) and beat_type < 128:
+            m_beats *= 2
+            beat_type *= 2
+        incomplete[start] = (max(1, round(m_beats)), beat_type)
+        # go back to the regular time signature after the measure
+        resume[end] = tuple(int(x) for x in ts_map(end)[:2])
+
+    return sorted({**resume, **time_signatures, **incomplete}.items())
+
+
 @deprecated_alias(performed_part="performance_data")
 def save_performance_midi(
     performance_data: PerformanceLike,
@@ -443,54 +485,12 @@ def save_score_midi(
             # Change time signature to match the duration of the measure
             # This ensure the beat and downbeats position are coherent
             # in case of incomplete measures later in the score.
-            all_ts = list(part.iter_all(score.TimeSignature))
-            ts_changing_time = [ts.start.t for ts in all_ts]
-            for measure in part.iter_all(score.Measure):
-                m_duration_beat = part.beat_map(measure.end.t) - part.beat_map(
-                    measure.start.t
+            for t, (beats, beat_type) in get_measure_time_signatures(part):
+                meta_events[part][to_ppq(t)].append(
+                    MetaMessage(
+                        "time_signature", numerator=beats, denominator=beat_type
+                    )
                 )
-                m_ts = part.time_signature_map(measure.start.t)
-                if m_duration_beat != m_ts[0]:
-                    # add ts change
-                    # TODO: add support for changing the beat type if number of beats is not integer
-                    meta_events[part][to_ppq(measure.start.t)].append(
-                        MetaMessage(
-                            "time_signature",
-                            numerator=int(m_duration_beat),
-                            denominator=int(m_ts[1]),
-                        )
-                    )
-                    ts_changing_time.append(
-                        measure.start.t
-                    )  # keep track of changing the ts
-                    # now go back to original ts if there is no ts change after this measure
-                    if not any([ts_t > measure.start.t for ts_t in ts_changing_time]):
-                        meta_events[part][to_ppq(measure.end.t)].append(
-                            MetaMessage(
-                                "time_signature",
-                                numerator=int(m_ts[0]),
-                                denominator=int(m_ts[1]),
-                            )
-                        )
-            # filter out the multiple ts changes at the same time
-            # this happens when multiple measure in a row have wrong duration
-            for t in meta_events[part].keys():
-                if len(meta_events[part][t]) == 2:
-                    meta_events[part][t] = meta_events[part][t][1:]
-
-            # now add the normal time signature change
-            for ts in part.iter_all(score.TimeSignature):
-                if ts.start.t in ts_changing_time:
-                    # don't add if something is already added at this time to cover the case of a ts change when the first measure is shorter/longer
-                    pass
-                else:
-                    meta_events[part][to_ppq(ts.start.t)].append(
-                        MetaMessage(
-                            "time_signature",
-                            numerator=ts.beats,
-                            denominator=ts.beat_type,
-                        )
-                    )
         else:  # just add the time signature that are explicit in partitura
             for i, ts in enumerate(part.iter_all(score.TimeSignature)):
                 if anacrusis_behavior == "pad_bar" and i == 0:
