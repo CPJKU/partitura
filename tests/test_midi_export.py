@@ -528,3 +528,28 @@ class TestIncompleteMeasures(unittest.TestCase):
         self.assertTrue(cumulative_position==3)
 
 
+class TestMIDIExportRegressions(unittest.TestCase):
+    def test_list_of_performed_parts(self):
+        note = dict(id="n0", midi_pitch=60, note_on=0.0, note_off=1.0)
+        parts = [PerformedPart([dict(note)]), PerformedPart([dict(note, track=1)])]
+
+        for performance_data in (parts, iter(parts)):
+            mid = save_performance_midi(performance_data, None)
+            self.assertEqual(len(mid.tracks), 2)
+
+    def test_velocity_before_first_dynamic(self):
+        part = score.Part("P0")
+        part.set_quarter_duration(0, 1)
+        part.add(score.TimeSignature(4, 4), 0)
+        for i, onset in enumerate((0, 4, 8)):
+            note = score.Note(step="C", octave=4, id=f"n{i}", voice=1)
+            part.add(note, onset, onset + 4)
+        part.add(score.Dynamic(40), 4)
+        part.add(score.Dynamic(120), 8)
+
+        mid = save_score_midi(part, None, velocity=64)
+
+        velocities = [
+            msg.velocity for track in mid.tracks for msg in track if msg.type == "note_on"
+        ]
+        self.assertEqual(velocities, [64, 36, 108])
