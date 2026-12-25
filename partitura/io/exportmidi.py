@@ -141,12 +141,12 @@ def save_performance_midi(
     elif isinstance(performance_data, PerformedPart):
         performed_parts = [performance_data]
     elif isinstance(performance_data, Iterable):
-        if not all(isinstance(pp, PerformedPart) for pp in performance_data):
+        performed_parts = list(performance_data)
+        if not all(isinstance(pp, PerformedPart) for pp in performed_parts):
             raise ValueError(
                 "`performance_data` should be a `Performance`, a `PerformedPart`,"
                 " or a list of  `PerformedPart` instances"
             )
-        performed_parts = performed_parts
 
     else:
         raise ValueError(
@@ -525,7 +525,9 @@ def save_score_midi(
                 vel_idx = (
                     np.searchsorted(velocities[:, 0], note.start.t, side="right") - 1
                 )
-                vel = int(velocities[vel_idx, 1])
+                # notes before the first dynamic keep the default velocity
+                if vel_idx >= 0:
+                    vel = int(velocities[vel_idx, 1])
             events[key][to_ppq(note.start.t)].append(
                 Message("note_on", note=note.midi_pitch, velocity=vel)
             )
