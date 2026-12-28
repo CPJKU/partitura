@@ -361,6 +361,27 @@ def prepare_note_array(note_info):
     return note_array
 
 
+def key_signature_to_tonic_idx(fifths, mode):
+    """
+    Index of the tonic of a key in NOTES_BY_FIFTHS
+
+    Parameters
+    ----------
+    fifths : int
+        Number of sharps (positive) or flats (negative) in the key signature
+    mode : int
+        Mode of the key (1 for major and -1 for minor)
+
+    Returns
+    -------
+    tonic_idx : int
+        Index of the tonic in NOTES_BY_FIFTHS
+    """
+    # The tonic of a minor key lies three fifths above the tonic
+    # of its relative major (e.g., A minor and C major)
+    return C_IDX + fifths + (3 if mode == -1 else 0)
+
+
 def key_map_from_keysignature(notearray, onset_unit="auto"):
     """
     Helper method to get the key map from the key signature information
@@ -525,7 +546,7 @@ def estimate_tonaltension(
     # inferring modulations?)
     km = key_map_from_keysignature(note_array, onset_unit=onset_unit)
     fifths, mode = km(unique_onsets.min()).astype(int)
-    ts = TensileStrain(tonic_idx=C_IDX + fifths, mode=mode)
+    ts = TensileStrain(tonic_idx=key_signature_to_tonic_idx(fifths, mode), mode=mode)
     # Initialize array for holding the tonal tension
     n_windows = len(unique_onsets)
 
@@ -563,7 +584,7 @@ def estimate_tonaltension(
         # Update key information
         if not np.all([fifths, mode] == km(o)):
             fifths, mode = km(o).astype(int)
-            ts.update_key(tonic_idx=C_IDX + fifths, mode=mode)
+            ts.update_key(tonic_idx=key_signature_to_tonic_idx(fifths, mode), mode=mode)
 
         tonal_tension["cloud_diameter"][i] = cd.compute_tension(cloud)
         tonal_tension["cloud_momentum"][i] = cm.compute_tension(cloud, duration)

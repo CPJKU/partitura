@@ -13,8 +13,14 @@ from partitura import (
 )
 
 from partitura.musicanalysis.tonal_tension import (
-    prepare_note_array,
+    NOTES_BY_FIFTHS,
+    PITCH_COORDINATES,
+    SCALE_FACTOR,
+    e_distance,
     estimate_tonaltension,
+    major_key,
+    minor_key,
+    prepare_note_array,
 )
 import numpy as np
 
@@ -66,4 +72,41 @@ class TestTonalTension(unittest.TestCase):
         )
         self.assertTrue(
             np.all(tonal_tension == target_tension), "estimated tension is incorrect!"
+        )
+
+    def test_tensile_strain_key(self):
+        """
+        The tensile strain is the distance to the key with the correct
+        tonic, in major and minor keys and after a key change.
+        """
+        keys = [
+            # (fifths, mode, key representation, tonic)
+            (0, -1, minor_key, ("A", 0)),
+            (0, 1, major_key, ("C", 0)),
+            (-3, -1, minor_key, ("C", 0)),
+            (4, -1, minor_key, ("C", 1)),
+            (3, 1, major_key, ("A", 0)),
+        ]
+        # The same note (A4) in each of the keys
+        note_array = np.array(
+            [(4 * i, 1, "A", 0, 4, 69, k[0], k[1]) for i, k in enumerate(keys)],
+            dtype=[
+                ("onset_beat", "f4"),
+                ("duration_beat", "f4"),
+                ("step", "U1"),
+                ("alter", "i4"),
+                ("octave", "i4"),
+                ("pitch", "i4"),
+                ("ks_fifths", "i4"),
+                ("ks_mode", "i4"),
+            ],
+        )
+        note = PITCH_COORDINATES[NOTES_BY_FIFTHS.index(("A", 0))]
+        target_strain = [
+            e_distance(note, key(NOTES_BY_FIFTHS.index(tonic))) * SCALE_FACTOR
+            for _, _, key, tonic in keys
+        ]
+        tonal_tension = estimate_tonaltension(note_array)
+        np.testing.assert_allclose(
+            tonal_tension["tensile_strain"], target_strain, rtol=1e-5
         )
