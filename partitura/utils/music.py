@@ -19,7 +19,7 @@ from partitura.utils.generic import find_nearest, search, iter_current_next
 from partitura.utils.globals import *
 import partitura
 from tempfile import TemporaryDirectory
-import os, math
+import os
 
 try:
     import miditok
@@ -815,15 +815,20 @@ def estimate_symbolic_duration(
             )
             return {}
         else:
-            i = np.searchsorted(STRAIGHT_DURS, qdur, side="left") - 1
+            i = np.searchsorted(STRAIGHT_DURS, qdur, side="left")
             # NOTE: Guess tuplets (Naive) it doesn't cover composite durations from tied notes.
-            type = SYM_STRAIGHT_DURS[i + 1]["type"]
             normal_notes = 2
-            while (normal_notes * STRAIGHT_DURS[i + 1] / qdur) % 1 > eps:
+            actual_notes = normal_notes * STRAIGHT_DURS[i] / qdur
+            # The ratio is a float, it can end up on either side of the integer
+            while abs(actual_notes - round(actual_notes)) > eps:
                 normal_notes += 1
+                actual_notes = normal_notes * STRAIGHT_DURS[i] / qdur
+            actual_notes = round(actual_notes)
+            if actual_notes == normal_notes:
+                return SYM_STRAIGHT_DURS[i].copy()
             return {
-                "type": type,
-                "actual_notes": math.ceil(normal_notes * STRAIGHT_DURS[i + 1] / qdur),
+                "type": SYM_STRAIGHT_DURS[i]["type"],
+                "actual_notes": actual_notes,
                 "normal_notes": normal_notes,
             }
 
