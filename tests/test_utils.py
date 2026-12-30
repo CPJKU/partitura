@@ -4,6 +4,7 @@
 This module contains tests for the utility methods.
 """
 import unittest
+import warnings
 import partitura
 import numpy as np
 
@@ -712,6 +713,36 @@ if HAS_MIDITOK:
                 predicted.append(a)
             self.assertTrue(all([expected[i] == predicted[i] for i in range(len(expected))]))
             
+
+class TestTupletDurationEstimation(unittest.TestCase):
+    """
+    Test the tuplets guessed by `estimate_symbolic_duration`
+    """
+
+    def test_tuplet_ratio(self):
+        for dur, div, expected in (
+            (160, 480, {"type": "eighth", "actual_notes": 3, "normal_notes": 2}),
+            (96, 480, {"type": "16th", "actual_notes": 5, "normal_notes": 4}),
+            # 11 * (1 / 16) / (22 / 480) is slightly larger than 15
+            (22, 480, {"type": "64th", "actual_notes": 15, "normal_notes": 11}),
+            # just too short to be recognized as a whole note directly
+            (3839, 960, {"type": "whole", "dots": 0}),
+        ):
+            with self.subTest(dur=dur, div=div):
+                self.assertEqual(music.estimate_symbolic_duration(dur, div), expected)
+
+    def test_estimate_matches_duration(self):
+        for div in (12, 220, 480, 960):
+            for dur in range(1, 4 * div + 1):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    symbolic_dur = music.estimate_symbolic_duration(dur, div)
+                if symbolic_dur:
+                    estimate = music.symbolic_to_numeric_duration(symbolic_dur, div)
+                    self.assertAlmostEqual(
+                        estimate / div, dur / div, delta=2e-3, msg=f"{dur}/{div}"
+                    )
+
 
 class TestSegmentPpartByGap(unittest.TestCase):
     def make_ppart(self, note_times, note_durations):
