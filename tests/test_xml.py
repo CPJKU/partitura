@@ -7,6 +7,8 @@ This module contains test functions for MusicXML import and export.
 import logging
 import unittest
 import os
+import warnings
+from io import BytesIO
 from tempfile import TemporaryDirectory, TemporaryFile
 from fractions import Fraction
 
@@ -88,6 +90,87 @@ class TestDirectionParser(unittest.TestCase):
             )
             for res, trg in zip(result, target):
                 self.assertEqual(type(res), trg, "")
+
+
+class TestMetronomeImport(unittest.TestCase):
+    """
+    Metronome marks should be imported as score.Tempo objects
+    """
+
+    score_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <score-partwise version="3.1">
+      <part-list>
+        <score-part id="P1"><part-name>Piano</part-name></score-part>
+      </part-list>
+      <part id="P1">
+        <measure number="1">
+          <attributes>
+            <divisions>1</divisions>
+            <time><beats>4</beats><beat-type>4</beat-type></time>
+          </attributes>
+          <note>
+            <pitch><step>C</step><octave>4</octave></pitch>
+            <duration>4</duration><voice>1</voice><type>whole</type>
+          </note>
+        </measure>
+        <measure number="2">
+          <direction>
+            <direction-type><metronome>{}</metronome></direction-type>
+            {}
+          </direction>
+          <note>
+            <pitch><step>C</step><octave>4</octave></pitch>
+            <duration>4</duration><voice>1</voice><type>whole</type>
+          </note>
+        </measure>
+      </part>
+    </score-partwise>"""
+
+    def load_part(self, metronome, sound=""):
+        xml = self.score_xml.format(metronome, sound).encode("utf-8")
+        return load_musicxml(BytesIO(xml))[0]
+
+    def test_metronome(self):
+        dot = "<beat-unit-dot/>"
+        for beat_unit, dots, per_minute, unit, bpm, quarter_bpm in (
+            ("quarter", "", "90", "q", 90, 90),
+            ("quarter", dot, "60", "q.", 60, 90),
+            ("half", "", "52.5", "h", 52.5, 105),
+            ("eighth", "", "c. 120", "e", 120, 60),
+            ("16th", "", "240-264", "16th", 240, 60),
+        ):
+            with self.subTest(beat_unit=beat_unit, dots=dots, per_minute=per_minute):
+                part = self.load_part(
+                    f"<beat-unit>{beat_unit}</beat-unit>{dots}"
+                    f"<per-minute>{per_minute}</per-minute>"
+                )
+                (tempo,) = part.iter_all(score.Tempo)
+                self.assertEqual(tempo.start.t, 4)
+                self.assertEqual((tempo.unit, tempo.bpm), (unit, bpm))
+                self.assertEqual(
+                    tempo.microseconds_per_quarter, round(60 * 10**6 / quarter_bpm)
+                )
+
+    def test_sound_tempo_takes_precedence(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            part = self.load_part(
+                "<beat-unit>quarter</beat-unit><per-minute>90</per-minute>",
+                '<sound tempo="92"/>',
+            )
+        (tempo,) = part.iter_all(score.Tempo)
+        self.assertEqual(tempo.bpm, 92)
+
+    def test_metronome_without_bpm(self):
+        for metronome in (
+            "<beat-unit>quarter</beat-unit>"
+            "<beat-unit>quarter</beat-unit><beat-unit-dot/>",
+            "<beat-unit>quarter</beat-unit><per-minute>ad lib.</per-minute>",
+        ):
+            with self.subTest(metronome=metronome):
+                with self.assertWarnsRegex(UserWarning, "ignoring metronome"):
+                    part = self.load_part(metronome)
+                self.assertEqual(list(part.iter_all(score.Tempo)), [])
 
 
 class TestMusicXML(unittest.TestCase):

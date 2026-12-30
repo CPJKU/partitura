@@ -5,6 +5,7 @@ This module contains methods for importing MusicXML files.
 """
 
 import os
+import re
 from contextlib import nullcontext
 from pathlib import Path
 import sys
@@ -25,6 +26,7 @@ from partitura.directions import parse_direction
 import partitura.score as score
 from partitura.score import assign_note_ids
 from partitura.utils import ensure_notearray
+from partitura.utils.globals import DOT_MULTIPLIERS
 from partitura.utils.misc import (
     deprecated_alias,
     deprecated_parameter,
@@ -83,6 +85,21 @@ TEMPO_DIRECTIONS = {
     "Allegretto": score.ConstantTempoDirection,
     "Molto allegro": score.ConstantTempoDirection,
     "Presto": score.ConstantTempoDirection,
+}
+
+# <beat-unit> values that can be used as the unit of a score.Tempo
+BEAT_UNITS = {
+    "long": "long",
+    "breve": "breve",
+    "whole": "whole",
+    "half": "h",
+    "quarter": "q",
+    "eighth": "e",
+    "16th": "16th",
+    "32nd": "32nd",
+    "64th": "64th",
+    "128th": "128th",
+    "256th": "256th",
 }
 
 OCTAVE_SHIFTS = {8: 1, 15: 2, 22: 3}
@@ -969,6 +986,7 @@ def _handle_direction(e, position, part, ongoing):
     # * wedge
     # * dynamics
     # * dashes
+    # * metronome
     # * coda
     # * TODO: pedal
     # * TODO: damp
@@ -1044,6 +1062,16 @@ def _handle_direction(e, position, part, ongoing):
             # system before they are continued at the start of the next, this
             # will not be treated correctly. I'm not sure how dashes spanning
             # systems are encoded in practice (need examples).
+        elif dt.tag == "metronome":
+            # a <sound tempo=...> in the same direction has been handled above
+            # and takes precedence over the notated tempo
+            if not any("tempo" in sd.attrib for sd in sound_directions):
+                tempo = _parse_metronome(dt)
+                if tempo is None:
+                    warnings.warn("ignoring metronome without a beat unit and bpm")
+                else:
+                    starting_directions.append(tempo)
+
         elif dt.tag == "octave-shift":
             # start/stop
             octave_shift_type = get_value_from_attribute(dt, "type", str)
@@ -1269,6 +1297,39 @@ def _handle_print(e, position, part, ongoing):
         _handle_new_system(position, part, ongoing)
     if "new-system" in e.attrib:
         _handle_new_system(position, part, ongoing)
+
+
+def _parse_metronome(e):
+    """
+    Create a score.Tempo object from a <metronome> element
+
+    Parameters
+    ----------
+    e : etree.Element
+        A <metronome> element
+
+    Returns
+    -------
+    score.Tempo or None
+        The tempo, or None if the element does not specify a beat unit together
+        with a number of beats per minute (e.g. metric modulations like
+        "quarter = dotted quarter"). When <per-minute> contains more than a
+        number (e.g. "c. 120" or "120-132") the first number is used.
+    """
+    unit = BEAT_UNITS.get(get_value_from_tag(e, "beat-unit", str))
+    dots = len(e.findall("beat-unit-dot"))
+    bpm = re.search(r"\d+(\.\d+)?", get_value_from_tag(e, "per-minute", str) or "")
+
+    if (
+        unit is None
+        or bpm is None
+        or float(bpm.group()) == 0
+        or dots >= len(DOT_MULTIPLIERS)
+        or e.find("beat-unit-tied") is not None
+    ):
+        return None
+
+    return score.Tempo(float(bpm.group()), unit + dots * ".")
 
 
 def _add_tempo_if_unique(position, part, tempo):
