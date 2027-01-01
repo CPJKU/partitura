@@ -287,7 +287,10 @@ def additive_synthesis(
 
     num_frames = int(np.round(duration * samplerate))
     envelope = envelope_fun(num_frames)
-    x = np.linspace(0, duration, num=num_frames)
+    # Sample n is at n / samplerate. (`np.linspace(0, duration, num_frames)`
+    # would put the last sample at `duration`, stretching the time axis and
+    # making every note sharp by num_frames / (num_frames - 1).)
+    x = np.arange(num_frames) / samplerate
     y = weights * np.sin(TWO_PI * freqs * x)
 
     output = y.sum(0) * envelope

@@ -117,13 +117,30 @@ class TestAdditiveSynthesis(unittest.TestCase):
             )
 
             num_frames = 100
-            x = np.linspace(0, 1, num_frames)
+            x = np.arange(num_frames) / 100
             y_target = np.sin(2 * np.pi * freq * x) + np.sin(
                 2 * np.pi * (freq + rand * freq) * x
             )
             y_target *= 0.5
 
             self.assertTrue(np.allclose(y, y_target))
+
+    def test_sample_times(self):
+        """
+        Sample n of a sine of f Hz is sin(2 * pi * f * n / samplerate),
+        however short the note is.
+        """
+        for samplerate in (8000, 44100):
+            for duration in (0.02, 0.05, 0.25, 1):
+                y = additive_synthesis(
+                    freqs=440,
+                    duration=duration,
+                    samplerate=samplerate,
+                    envelope_fun=self.constant_envelope,
+                )
+                n = np.arange(len(y))
+                y_target = np.sin(2 * np.pi * 440 * n / samplerate)
+                self.assertTrue(np.allclose(y, y_target, atol=1e-9))
 
     def test_size(self):
 
