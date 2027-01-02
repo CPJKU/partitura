@@ -59,6 +59,30 @@ class TestExportMEI(unittest.TestCase):
             self.assertTrue(np.all(ina["duration_beat"] == ena["duration_beat"]))
             self.assertTrue(np.all(ina["pitch"] == ena["pitch"]))
 
+    def test_export_with_fingering(self):
+        part = score.Part("P0", quarter_duration=1)
+        part.add(score.TimeSignature(4, 4), 0)
+        # The last fingering is what the MusicXML import gives for a
+        # fingering that it cannot parse.
+        for i, finger in enumerate((1, 5, None)):
+            note = score.Note(
+                step="C",
+                octave=4,
+                id=f"n{i}",
+                voice=1,
+                staff=1,
+                technical=[score.Fingering(finger)],
+            )
+            part.add(note, i, i + 1)
+        score.add_measures(part)
+
+        mei = etree.fromstring(save_mei(part))
+
+        fings = mei.findall(".//{*}fing")
+        self.assertEqual(
+            [(f.get("startid"), f.text) for f in fings], [("n0", "1"), ("n1", "5")]
+        )
+
     def test_export_with_harmony(self):
         score_fn = os.path.join(MUSICXML_PATH, "test_harmony.musicxml")
         import_score = load_musicxml(score_fn)
